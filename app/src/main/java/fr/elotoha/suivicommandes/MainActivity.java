@@ -24,11 +24,10 @@ import android.view.inputmethod.InputMethodManager;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
 import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
-import android.widget.RadioButton;
-import android.widget.RadioGroup;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -58,7 +57,7 @@ public final class MainActivity extends Activity {
     private static final int WRAP = LinearLayout.LayoutParams.WRAP_CONTENT;
     private static final Typeface MEDIUM = Typeface.create("sans-serif-medium", Typeface.NORMAL);
     private static final Typeface DISPLAY = Typeface.create("sans-serif", Typeface.BOLD);
-    private static final DateTimeFormatter SHORT_DATE = DateTimeFormatter.ofPattern("d/M", Locale.FRANCE);
+    private static final DateTimeFormatter SHORT_DATE = DateTimeFormatter.ofPattern("d MMM", Locale.FRANCE);
     private static final DateTimeFormatter FULL_DATE = DateTimeFormatter.ofPattern("d MMMM uuuu", Locale.FRANCE);
     private static final DateTimeFormatter BUILD_DATE =
             DateTimeFormatter.ofPattern("d MMMM uuuu 'à' HH:mm", Locale.FRANCE);
@@ -144,7 +143,7 @@ public final class MainActivity extends Activity {
             if (orders.isEmpty()) {
                 showEmpty(content);
             } else {
-                for (Order order : orders) add(content, orderCard(order), 0, 10);
+                showOrderTable(content, orders);
             }
         } catch (SQLiteException error) {
             add(content, text(getString(R.string.load_error), 16, INK, MEDIUM), 20, 0);
@@ -173,34 +172,86 @@ public final class MainActivity extends Activity {
         add(content, message, 6, 18);
     }
 
-    private View orderCard(Order order) {
-        LinearLayout card = column();
-        card.setBackground(ripple(SURFACE, LINE, 18));
-        card.setPadding(dp(16), dp(13), dp(16), dp(13));
-        card.setFocusable(true);
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) card.setScreenReaderFocusable(true);
-        card.setOnClickListener(v -> showDetail(order.id));
+    private void showOrderTable(LinearLayout content, List<Order> orders) {
+        LinearLayout table = column();
+        LinearLayout header = orderRow(true, getString(R.string.column_date), getString(R.string.column_days),
+                getString(R.string.merchant), getString(R.string.column_title), getString(R.string.amount));
+        markHeading(header);
+        add(table, header, 0, 2);
+        for (Order order : orders) add(table, orderRow(order), 0, 3);
 
-        TextView description = listLine(order.description, 19, INK, DISPLAY);
-        markHeading(description);
-        LinearLayout heading = new LinearLayout(this);
-        heading.setGravity(Gravity.CENTER_VERTICAL);
-        heading.addView(description, new LinearLayout.LayoutParams(0, WRAP, 1));
-        ImageView chevron = new ImageView(this);
-        chevron.setImageResource(R.drawable.ic_next);
-        chevron.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        heading.addView(chevron, new LinearLayout.LayoutParams(dp(20), dp(20)));
-        add(card, heading, 0, 0);
-        add(card, listLine(order.merchant, 14, TEAL, MEDIUM), 3, 0);
-        add(card, listLine(getString(R.string.list_ordered, SHORT_DATE.format(order.orderedOn)),
-                14, MUTED, Typeface.DEFAULT), 6, 0);
-        add(card, listLine(getString(R.string.list_expected, SHORT_DATE.format(order.expectedOn)),
-                14, INK, MEDIUM), 2, 0);
-        add(card, listLine(getString(R.string.list_place, order.place), 14, MUTED, Typeface.DEFAULT), 2, 0);
-        LinearLayout.LayoutParams statusParams = new LinearLayout.LayoutParams(WRAP, WRAP);
-        statusParams.topMargin = dp(8);
-        card.addView(statusBadge(order.statusOn(displayedDay)), statusParams);
-        return card;
+        // Keep dates, day counts and amounts readable while sharing spare width between the text columns.
+        int[] fixedColumns = {0, 1, 4};
+        int tableWidth = dp(16 + 46 + 64);
+        for (int column : fixedColumns) {
+            int width = 0;
+            for (int i = 0; i < table.getChildCount(); i++) {
+                LinearLayout row = (LinearLayout) table.getChildAt(i);
+                TextView cell = (TextView) row.getChildAt(column);
+                int textWidth = (int) Math.ceil(cell.getPaint().measureText(cell.getText().toString()));
+                width = Math.max(width, textWidth + cell.getPaddingLeft() + cell.getPaddingRight());
+            }
+            for (int i = 0; i < table.getChildCount(); i++) {
+                LinearLayout row = (LinearLayout) table.getChildAt(i);
+                row.getChildAt(column).setLayoutParams(new LinearLayout.LayoutParams(width, WRAP));
+            }
+            tableWidth += width;
+        }
+
+        int screenWidth = Math.min(620, getResources().getConfiguration().screenWidthDp);
+        if (tableWidth > dp(screenWidth - 24)) {
+            HorizontalScrollView scroll = new HorizontalScrollView(this);
+            FrameLayout frame = new FrameLayout(this);
+            frame.addView(table, new FrameLayout.LayoutParams(tableWidth, WRAP));
+            scroll.addView(frame, new FrameLayout.LayoutParams(WRAP, WRAP));
+            add(content, scroll, 0, 0);
+        } else {
+            add(content, table, 0, 0);
+        }
+    }
+
+    private LinearLayout orderRow(Order order) {
+        String date = SHORT_DATE.format(order.orderedOn).replace(".", "");
+        long days = order.elapsedDays(displayedDay);
+        String amount = order.priceCents == null ? getString(R.string.amount_dash) : Price.display(order.priceCents);
+        StatusStyle status = statusStyle(order.statusOn(displayedDay));
+        LinearLayout row = orderRow(false, date, Long.toString(days), order.merchant, order.description, amount);
+        row.setBackground(ripple(SURFACE, LINE, 10));
+        TextView daysCell = (TextView) row.getChildAt(1);
+        daysCell.setTextColor(status.color());
+        daysCell.setBackground(shape(status.fill(), Color.TRANSPARENT, 7));
+
+        String spokenDays = getResources().getQuantityString(R.plurals.elapsed_days,
+                (int) Math.min(days, Integer.MAX_VALUE), days);
+        String spokenAmount = order.priceCents == null ? getString(R.string.amount_missing) : amount;
+        row.setContentDescription(getString(R.string.order_row_accessibility,
+                FULL_DATE.format(order.orderedOn), spokenDays, order.merchant, order.description,
+                spokenAmount, getString(status.label())));
+        row.setFocusable(true);
+        row.setOnClickListener(v -> showDetail(order.id));
+        for (int i = 0; i < row.getChildCount(); i++) {
+            row.getChildAt(i).setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        }
+        return row;
+    }
+
+    private LinearLayout orderRow(boolean header, String date, String days, String merchant, String title,
+                                  String amount) {
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setBaselineAligned(false);
+        row.setMinimumHeight(dp(header ? 34 : 48));
+        row.setPadding(dp(8), dp(3), dp(8), dp(3));
+        String[] values = {date, days, merchant, title, amount};
+        for (int i = 0; i < values.length; i++) {
+            TextView cell = listLine(values[i], header ? 12 : 14, header ? MUTED : INK, MEDIUM);
+            cell.setPadding(dp(i == 2 ? 8 : 4), dp(2), dp(4), dp(2));
+            if (i == 1) cell.setGravity(Gravity.CENTER);
+            if (i == 4) cell.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+            float weight = i == 2 ? 1f : i == 3 ? 1.65f : 0f;
+            row.addView(cell, new LinearLayout.LayoutParams(0, WRAP, weight));
+        }
+        return row;
     }
 
     private void showDetail(long id) {
@@ -225,6 +276,8 @@ public final class MainActivity extends Activity {
         markHeading(description);
         add(details, description, 12, 4);
         detailLine(details, R.string.merchant, order.merchant);
+        detailLine(details, R.string.amount, order.priceCents == null
+                ? getString(R.string.amount_missing) : Price.display(order.priceCents));
         detailLine(details, R.string.ordered_on, FULL_DATE.format(order.orderedOn));
         detailLine(details, R.string.expected_on, FULL_DATE.format(order.expectedOn));
         detailLine(details, R.string.delivery_place, order.place);
@@ -234,7 +287,7 @@ public final class MainActivity extends Activity {
 
         boolean received = order.receivedOn != null;
         add(content, button(received ? R.string.undo_received : R.string.mark_received,
-                TEAL, Color.WHITE, v -> setReceived(order)), 0, 8);
+                TEAL, Color.WHITE, v -> changeReception(order)), 0, 8);
         add(content, button(R.string.edit, SURFACE, TEAL, v -> showEditor(order.id, null)), 0, 8);
         add(content, button(R.string.delete_order, PAPER, RED, v -> confirmDelete(order.id)), 0, 0);
     }
@@ -249,42 +302,46 @@ public final class MainActivity extends Activity {
         add(card, text(value, 16, INK, Typeface.DEFAULT), 0, 0);
     }
 
+    private record StatusStyle(int label, int color, int fill) {}
+
+    private StatusStyle statusStyle(Order.Status status) {
+        return switch (status) {
+            case RECEIVED -> new StatusStyle(R.string.status_received, GREEN_INK, GREEN_WASH);
+            case LATE -> new StatusStyle(R.string.status_late, RED, RED_WASH);
+            case DUE_TODAY -> new StatusStyle(R.string.status_today, AMBER, AMBER_WASH);
+            case ON_TIME -> new StatusStyle(R.string.status_on_time, TEAL, 0xffe6eee8);
+        };
+    }
+
     private TextView statusBadge(Order.Status status) {
-        int label;
-        int color;
-        int fill;
-        switch (status) {
-            case RECEIVED -> {
-                label = R.string.status_received;
-                color = GREEN_INK;
-                fill = GREEN_WASH;
-            }
-            case LATE -> {
-                label = R.string.status_late;
-                color = RED;
-                fill = RED_WASH;
-            }
-            case DUE_TODAY -> {
-                label = R.string.status_today;
-                color = AMBER;
-                fill = AMBER_WASH;
-            }
-            default -> {
-                label = R.string.status_on_time;
-                color = TEAL;
-                fill = 0xffe6eee8;
-            }
-        }
-        TextView badge = text(getString(label), 13, color, MEDIUM);
+        StatusStyle style = statusStyle(status);
+        TextView badge = text(getString(style.label()), 13, style.color(), MEDIUM);
         badge.setPadding(dp(10), dp(4), dp(10), dp(4));
-        badge.setBackground(shape(fill, Color.TRANSPARENT, 20));
+        badge.setBackground(shape(style.fill(), Color.TRANSPARENT, 20));
         return badge;
     }
 
-    private void setReceived(Order order) {
+    private void changeReception(Order order) {
+        if (order.receivedOn != null) {
+            setReceived(order.id, null);
+            return;
+        }
+        LocalDate today = LocalDate.now();
+        DatePickerDialog picker = datePicker(today, date -> {
+            if (date.isBefore(order.orderedOn) || date.isAfter(LocalDate.now())) {
+                notifyUser(R.string.invalid_received_date);
+            } else {
+                setReceived(order.id, date);
+            }
+        });
+        picker.setTitle(R.string.received_on);
+        picker.show();
+    }
+
+    private void setReceived(long id, LocalDate date) {
         try {
-            store.setReceived(order.id, order.receivedOn == null ? LocalDate.now() : null);
-            showDetail(order.id);
+            store.setReceived(id, date);
+            showDetail(id);
         } catch (SQLiteException error) {
             notifyUser(R.string.storage_error);
         }
@@ -390,7 +447,8 @@ public final class MainActivity extends Activity {
         scroll.setVerticalScrollBarEnabled(false);
         root.addView(scroll, new LinearLayout.LayoutParams(MATCH, 0, 1));
         LinearLayout content = column();
-        content.setPadding(dp(20), dp(3), dp(20), dp(16));
+        int sidePadding = dp(page == Page.LIST ? 12 : 20);
+        content.setPadding(sidePadding, dp(3), sidePadding, dp(16));
         scroll.addView(content, new FrameLayout.LayoutParams(MATCH, WRAP));
         return content;
     }
@@ -482,15 +540,24 @@ public final class MainActivity extends Activity {
         Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
     }
 
-    private final class Editor {
-        private static final String AMAZON = "Amazon";
-        private static final String FNAC = "Fnac";
+    private DatePickerDialog datePicker(LocalDate initial, Consumer<LocalDate> onSelect) {
+        DatePickerDialog picker = new DatePickerDialog(this,
+                (view, year, month, day) -> onSelect.accept(LocalDate.of(year, month + 1, day)),
+                initial.getYear(), initial.getMonthValue() - 1, initial.getDayOfMonth());
+        picker.setButton(AlertDialog.BUTTON_POSITIVE, getString(R.string.choose), picker);
+        picker.setButton(AlertDialog.BUTTON_NEGATIVE, getString(R.string.cancel),
+                (dialog, which) -> dialog.cancel());
+        return picker;
+    }
 
+    private final class Editor {
+        private static final int TEXT_INPUT = InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES;
+        private static final int MULTILINE_INPUT = TEXT_INPUT | InputType.TYPE_TEXT_FLAG_MULTI_LINE;
+
+        private final EditText merchant;
         private final EditText description;
+        private final EditText price;
         private final EditText place;
-        private final RadioGroup merchants;
-        private final RadioButton amazon;
-        private final RadioButton fnac;
         private final Button orderedButton;
         private final Button expectedButton;
         private final TextView error;
@@ -500,33 +567,32 @@ public final class MainActivity extends Activity {
         Editor(LinearLayout content, Order order, Bundle draft) {
             orderedOn = order == null ? LocalDate.now() : order.orderedOn;
             expectedOn = order == null ? null : order.expectedOn;
-            String merchant = order == null ? "" : order.merchant;
+            String merchantText = order == null ? "" : order.merchant;
             String descriptionText = order == null ? "" : order.description;
             String placeText = order == null ? "" : order.place;
+            String priceText = order == null || order.priceCents == null ? "" : Price.forInput(order.priceCents);
             if (draft != null) {
                 orderedOn = LocalDate.ofEpochDay(draft.getLong("ordered_on"));
                 expectedOn = draft.containsKey("expected_on")
                         ? LocalDate.ofEpochDay(draft.getLong("expected_on")) : null;
-                merchant = draft.getString("merchant", "");
+                merchantText = draft.getString("merchant", "");
                 descriptionText = draft.getString("description", "");
                 placeText = draft.getString("place", "");
+                priceText = draft.getString("price", "");
             }
 
-            merchants = new RadioGroup(MainActivity.this);
-            merchants.setId(View.generateViewId());
-            merchants.setOrientation(RadioGroup.HORIZONTAL);
-            merchants.setBackground(shape(SURFACE, LINE, 14));
-            merchants.setPadding(dp(9), 0, dp(9), 0);
-            amazon = addMerchant(AMAZON);
-            fnac = addMerchant(FNAC);
-            if (AMAZON.equals(merchant)) merchants.check(amazon.getId());
-            else if (FNAC.equals(merchant)) merchants.check(fnac.getId());
-            label(content, R.string.merchant, merchants.getId(), 0);
-            add(content, merchants, 4, 0);
+            merchant = field(R.string.merchant_hint, merchantText, 160, TEXT_INPUT);
+            label(content, R.string.merchant, merchant.getId(), 0);
+            add(content, merchant, 4, 0);
 
-            description = field(R.string.description_hint, descriptionText, 560);
+            description = field(R.string.description_hint, descriptionText, 560, MULTILINE_INPUT);
             label(content, R.string.description, description.getId(), 14);
             add(content, description, 4, 0);
+
+            price = field(R.string.amount_hint, priceText, 32, InputType.TYPE_CLASS_TEXT);
+            price.setRawInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
+            label(content, R.string.amount_euros, price.getId(), 14);
+            add(content, price, 4, 0);
 
             orderedButton = dateButton(content, R.string.ordered_on, orderedOn, date -> {
                 orderedOn = date;
@@ -537,7 +603,7 @@ public final class MainActivity extends Activity {
                 updateDates();
             });
 
-            place = field(R.string.delivery_place_hint, placeText, 280);
+            place = field(R.string.delivery_place_hint, placeText, 280, MULTILINE_INPUT);
             label(content, R.string.delivery_place, place.getId(), 14);
             add(content, place, 4, 0);
 
@@ -547,30 +613,12 @@ public final class MainActivity extends Activity {
             add(content, error, 9, 0);
         }
 
-        private RadioButton addMerchant(String name) {
-            RadioButton radio = new RadioButton(MainActivity.this);
-            radio.setId(View.generateViewId());
-            radio.setText(name);
-            radio.setTextColor(INK);
-            radio.setTypeface(MEDIUM);
-            radio.setMinHeight(dp(49));
-            merchants.addView(radio, new RadioGroup.LayoutParams(0, WRAP, 1));
-            return radio;
-        }
-
-        private String selectedMerchant() {
-            int id = merchants.getCheckedRadioButtonId();
-            if (id == amazon.getId()) return AMAZON;
-            if (id == fnac.getId()) return FNAC;
-            return "";
-        }
-
-        private EditText field(int hint, String value, int limit) {
+        private EditText field(int hint, String value, int limit, int inputType) {
             EditText field = new EditText(MainActivity.this);
             field.setId(View.generateViewId());
-            field.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
-                    | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
-            field.setMaxLines(5);
+            field.setInputType(inputType);
+            if ((inputType & InputType.TYPE_TEXT_FLAG_MULTI_LINE) != 0) field.setMaxLines(5);
+            else field.setSingleLine(true);
             field.setTextSize(16);
             field.setTextColor(INK);
             field.setHintTextColor(MUTED);
@@ -594,13 +642,7 @@ public final class MainActivity extends Activity {
                 hideKeyboard();
                 LocalDate initial = label == R.string.ordered_on ? orderedOn : expectedOn;
                 if (initial == null) initial = orderedOn;
-                DatePickerDialog picker = new DatePickerDialog(MainActivity.this,
-                        (view, year, month, day) -> onSelect.accept(LocalDate.of(year, month + 1, day)),
-                        initial.getYear(), initial.getMonthValue() - 1, initial.getDayOfMonth());
-                picker.setButton(AlertDialog.BUTTON_POSITIVE, getString(R.string.choose), picker);
-                picker.setButton(AlertDialog.BUTTON_NEGATIVE, getString(R.string.cancel),
-                        (dialog, which) -> dialog.cancel());
-                picker.show();
+                datePicker(initial, onSelect).show();
             });
             button.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
             setDateText(button, label, date);
@@ -623,9 +665,10 @@ public final class MainActivity extends Activity {
 
         Bundle saveDraft() {
             Bundle draft = new Bundle();
-            draft.putString("merchant", selectedMerchant());
+            draft.putString("merchant", merchant.getText().toString());
             draft.putString("description", description.getText().toString());
             draft.putString("place", place.getText().toString());
+            draft.putString("price", price.getText().toString());
             draft.putLong("ordered_on", orderedOn.toEpochDay());
             if (expectedOn != null) draft.putLong("expected_on", expectedOn.toEpochDay());
             return draft;
@@ -633,16 +676,25 @@ public final class MainActivity extends Activity {
 
         void persist() {
             error.setVisibility(View.GONE);
-            String merchant = selectedMerchant();
+            String merchantText = merchant.getText().toString().trim();
             String descriptionText = description.getText().toString().trim();
             String placeText = place.getText().toString().trim();
-            if (merchant.isEmpty()) {
-                showError(R.string.merchant_required);
+            if (merchantText.isEmpty()) {
+                merchant.setError(getString(R.string.merchant_required));
+                merchant.requestFocus();
                 return;
             }
             if (descriptionText.isEmpty()) {
                 description.setError(getString(R.string.description_required));
                 description.requestFocus();
+                return;
+            }
+            Long priceCents;
+            try {
+                priceCents = Price.parse(price.getText().toString());
+            } catch (IllegalArgumentException | ArithmeticException invalidPrice) {
+                price.setError(getString(R.string.invalid_amount));
+                price.requestFocus();
                 return;
             }
             if (expectedOn == null) {
@@ -660,7 +712,8 @@ public final class MainActivity extends Activity {
             }
 
             try {
-                long id = store.save(orderId, merchant, descriptionText, placeText, orderedOn, expectedOn);
+                long id = store.save(orderId, merchantText, descriptionText, placeText, orderedOn, expectedOn,
+                        priceCents);
                 hideKeyboard();
                 showDetail(id);
                 notifyUser(R.string.order_saved);

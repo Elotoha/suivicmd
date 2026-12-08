@@ -12,6 +12,7 @@
     <string name="empty_title">Aucune commande</string>
     <string name="empty_message">Ajoutez une commande pour suivre sa livraison.</string>
     <string name="merchant">Enseigne</string>
+    <string name="merchant_hint">Nom du magasin ou du site</string>
     <string name="description">Descriptif</string>
     <string name="description_hint">Ex. : casque audio, câble USB-C…</string>
     <string name="ordered_on">Date de commande</string>
@@ -19,9 +20,19 @@
     <string name="received_on">Date de réception</string>
     <string name="delivery_place">Lieu de livraison</string>
     <string name="delivery_place_hint">Ex. : domicile, relais, bureau…</string>
-    <string name="list_ordered">Commandée le %1$s</string>
-    <string name="list_expected">Prévue le %1$s</string>
-    <string name="list_place">Lieu : %1$s</string>
+    <string name="column_date">Date</string>
+    <string name="column_days">Jours</string>
+    <string name="column_title">Titre</string>
+    <string name="amount">Montant</string>
+    <string name="amount_euros">Montant (€)</string>
+    <string name="amount_hint">Ex. : 24,90</string>
+    <string name="amount_dash">—</string>
+    <string name="amount_missing">Montant non renseigné</string>
+    <string name="order_row_accessibility">%1$s, %2$s, %3$s, %4$s, %5$s, %6$s</string>
+    <plurals name="elapsed_days">
+        <item quantity="one">%d jour</item>
+        <item quantity="other">%d jours</item>
+    </plurals>
     <string name="status_on_time">À temps</string>
     <string name="status_today">Prévue aujourd’hui</string>
     <string name="status_late">En retard</string>
@@ -40,7 +51,9 @@
     <string name="date_action">%1$s : %2$s</string>
     <string name="date_required">Choisissez une date de livraison.</string>
     <string name="invalid_delivery_date">La livraison doit être prévue à partir de la date de commande.</string>
-    <string name="merchant_required">Choisissez Amazon ou Fnac.</string>
+    <string name="invalid_received_date">Choisissez une date entre la commande et aujourd’hui.</string>
+    <string name="merchant_required">Saisissez le nom de l’enseigne.</string>
+    <string name="invalid_amount">Saisissez un montant positif ou nul avec au maximum deux décimales.</string>
     <string name="description_required">Saisissez un descriptif.</string>
     <string name="delivery_place_required">Saisissez le lieu de livraison.</string>
     <string name="storage_error">Impossible d’enregistrer la modification.</string>

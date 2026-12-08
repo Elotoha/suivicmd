@@ -13,22 +13,27 @@ import java.util.List;
 
 final class OrderStore extends SQLiteOpenHelper {
     private static final String TABLE = "orders";
+    private static final String PRICE_COLUMN = "price_cents INTEGER CHECK (price_cents >= 0)";
     private static final String[] COLUMNS = {
-            "id", "merchant", "description", "place", "ordered_on", "expected_on", "received_on"
+            "id", "merchant", "description", "place", "ordered_on", "expected_on", "received_on", "price_cents"
     };
 
     OrderStore(Context context) {
-        super(context, "orders.db", null, 1);
+        super(context, "orders.db", null, 2);
     }
 
     @Override public void onCreate(SQLiteDatabase db) {
         db.execSQL("CREATE TABLE orders (id INTEGER PRIMARY KEY AUTOINCREMENT, "
                 + "merchant TEXT NOT NULL, description TEXT NOT NULL, place TEXT NOT NULL, "
                 + "ordered_on INTEGER NOT NULL, expected_on INTEGER NOT NULL, received_on INTEGER, "
-                + "CHECK (expected_on >= ordered_on))");
+                + PRICE_COLUMN + ", CHECK (expected_on >= ordered_on))");
     }
 
     @Override public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
+        if (oldVersion == 1 && newVersion == 2) {
+            db.execSQL("ALTER TABLE orders ADD COLUMN " + PRICE_COLUMN);
+            return;
+        }
         throw new SQLiteException("Missing orders migration from " + oldVersion + " to " + newVersion);
     }
 
@@ -49,13 +54,14 @@ final class OrderStore extends SQLiteOpenHelper {
     }
 
     long save(long id, String merchant, String description, String place, LocalDate orderedOn,
-              LocalDate expectedOn) {
+              LocalDate expectedOn, Long priceCents) {
         ContentValues values = new ContentValues();
         values.put("merchant", merchant);
         values.put("description", description);
         values.put("place", place);
         values.put("ordered_on", orderedOn.toEpochDay());
         values.put("expected_on", expectedOn.toEpochDay());
+        values.put("price_cents", priceCents);
         if (id == 0) return getWritableDatabase().insertOrThrow(TABLE, null, values);
         update(id, values);
         return id;
@@ -88,6 +94,7 @@ final class OrderStore extends SQLiteOpenHelper {
     private static Order read(Cursor cursor) {
         return new Order(cursor.getLong(0), cursor.getString(1), cursor.getString(2), cursor.getString(3),
                 LocalDate.ofEpochDay(cursor.getLong(4)), LocalDate.ofEpochDay(cursor.getLong(5)),
-                cursor.isNull(6) ? null : LocalDate.ofEpochDay(cursor.getLong(6)));
+                cursor.isNull(6) ? null : LocalDate.ofEpochDay(cursor.getLong(6)),
+                cursor.isNull(7) ? null : cursor.getLong(7));
     }
 }
