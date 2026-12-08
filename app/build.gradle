@@ -1,0 +1,28 @@
+plugins {
+    id 'com.android.application' version '8.8.2'
+}
+
+def buildInstant = java.time.Instant.now().toString()
+
+android {
+    namespace 'fr.elotoha.suivicommandes'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'fr.elotoha.suivicommandes'
+        minSdk 26
+        targetSdk 35
+        versionCode 1
+        versionName '1.0.0'
+        buildConfigField 'String', 'BUILD_INSTANT', '"' + buildInstant + '"'
+    }
+
+    buildFeatures {
+        buildConfig true
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
