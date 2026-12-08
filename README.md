@@ -17,3 +17,5 @@ Utiliser le JDK 17 ou 21 et le SDK Android 35. Renseigner `ANDROID_HOME` ou ou
 ```
 
 L’APK de débogage est généré dans `app/build/outputs/apk/debug/app-debug.apk`.
+
+Pour produire un APK de mise à jour signé avec la clé utilisée pour les versions publiées, suivre la [procédure de signature](docs/signature-android.md).
