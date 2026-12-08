@@ -2,7 +2,9 @@
 
 L’application `fr.elotoha.suivicommandes` utilise la même clé de débogage pour les APK 1.0.0 et 1.1.0. Les prochaines mises à jour distribuées par ce dépôt doivent conserver ce certificat pour s’installer sur ces versions.
 
-La sauvegarde se trouve dans l’environnement Codex Cloud d’origine, dans `/workspace/private/suivicmd-signing-backup/debug.keystore`. Le script de restauration vérifie son SHA-256 et l’installe dans le répertoire Android dédié au projet. Un fichier local présent est vérifié avant utilisation. Si la clé est introuvable ou si son empreinte diffère, le script échoue. Utiliser alors l’environnement qui contient la sauvegarde pour compiler la mise à jour.
+La sauvegarde durable se trouve dans le namespace Cloudflare KV privé `SUIVICMD_PRIVATE_SIGNING`, sous l’objet `android-debug-keystore-v1`. L’environnement Codex Cloud d’origine dispose aussi d’une copie locale dans `/workspace/private/suivicmd-signing-backup/debug.keystore`.
+
+Le script vérifie la clé déjà installée ou restaure la copie locale. Si les deux fichiers sont absents, il récupère la sauvegarde Cloudflare avec `CLOUDFLARE_API_TOKEN`. Dans une nouvelle session, utiliser le secret injecté par l’environnement Codex, avec le droit **Workers KV Storage Read** sur le compte Cloudflare du projet. Le script vérifie le SHA-256 du fichier et s’arrête si la clé est inaccessible ou si l’empreinte diffère.
 
 ## Restaurer et compiler
 
