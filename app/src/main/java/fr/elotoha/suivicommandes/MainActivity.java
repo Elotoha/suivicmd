@@ -24,7 +24,6 @@ import android.view.inputmethod.InputMethodManager;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.FrameLayout;
-import android.widget.HorizontalScrollView;
 import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -55,6 +54,8 @@ public final class MainActivity extends Activity {
     private static final int AMBER_WASH = 0xfff5ecd0;
     private static final int MATCH = LinearLayout.LayoutParams.MATCH_PARENT;
     private static final int WRAP = LinearLayout.LayoutParams.WRAP_CONTENT;
+    private static final int LIST_INSET = 16;
+    private static final int CARD_INSET = 14;
     private static final Typeface MEDIUM = Typeface.create("sans-serif-medium", Typeface.NORMAL);
     private static final Typeface DISPLAY = Typeface.create("sans-serif", Typeface.BOLD);
     private static final DateTimeFormatter SHORT_DATE = DateTimeFormatter.ofPattern("d MMM", Locale.FRANCE);
@@ -143,7 +144,7 @@ public final class MainActivity extends Activity {
             if (orders.isEmpty()) {
                 showEmpty(content);
             } else {
-                showOrderTable(content, orders);
+                for (Order order : orders) add(content, orderCard(order), 0, 8);
             }
         } catch (SQLiteException error) {
             add(content, text(getString(R.string.load_error), 16, INK, MEDIUM), 20, 0);
@@ -172,86 +173,67 @@ public final class MainActivity extends Activity {
         add(content, message, 6, 18);
     }
 
-    private void showOrderTable(LinearLayout content, List<Order> orders) {
-        LinearLayout table = column();
-        LinearLayout header = orderRow(true, getString(R.string.column_date), getString(R.string.column_days),
-                getString(R.string.merchant), getString(R.string.column_title), getString(R.string.amount));
-        markHeading(header);
-        add(table, header, 0, 2);
-        for (Order order : orders) add(table, orderRow(order), 0, 3);
-
-        // Keep dates, day counts and amounts readable while sharing spare width between the text columns.
-        int[] fixedColumns = {0, 1, 4};
-        int tableWidth = dp(16 + 46 + 64);
-        for (int column : fixedColumns) {
-            int width = 0;
-            for (int i = 0; i < table.getChildCount(); i++) {
-                LinearLayout row = (LinearLayout) table.getChildAt(i);
-                TextView cell = (TextView) row.getChildAt(column);
-                int textWidth = (int) Math.ceil(cell.getPaint().measureText(cell.getText().toString()));
-                width = Math.max(width, textWidth + cell.getPaddingLeft() + cell.getPaddingRight());
-            }
-            for (int i = 0; i < table.getChildCount(); i++) {
-                LinearLayout row = (LinearLayout) table.getChildAt(i);
-                row.getChildAt(column).setLayoutParams(new LinearLayout.LayoutParams(width, WRAP));
-            }
-            tableWidth += width;
-        }
-
-        int screenWidth = Math.min(620, getResources().getConfiguration().screenWidthDp);
-        if (tableWidth > dp(screenWidth - 24)) {
-            HorizontalScrollView scroll = new HorizontalScrollView(this);
-            FrameLayout frame = new FrameLayout(this);
-            frame.addView(table, new FrameLayout.LayoutParams(tableWidth, WRAP));
-            scroll.addView(frame, new FrameLayout.LayoutParams(WRAP, WRAP));
-            add(content, scroll, 0, 0);
-        } else {
-            add(content, table, 0, 0);
-        }
-    }
-
-    private LinearLayout orderRow(Order order) {
+    private View orderCard(Order order) {
         String date = SHORT_DATE.format(order.orderedOn).replace(".", "");
         long days = order.elapsedDays(displayedDay);
-        String amount = order.priceCents == null ? getString(R.string.amount_dash) : Price.display(order.priceCents);
-        StatusStyle status = statusStyle(order.statusOn(displayedDay));
-        LinearLayout row = orderRow(false, date, Long.toString(days), order.merchant, order.description, amount);
-        row.setBackground(ripple(SURFACE, LINE, 10));
-        TextView daysCell = (TextView) row.getChildAt(1);
-        daysCell.setTextColor(status.color());
-        daysCell.setBackground(shape(status.fill(), Color.TRANSPARENT, 7));
+        String amount = order.priceCents == null ? null : Price.display(order.priceCents);
+        Order.Status orderStatus = order.statusOn(displayedDay);
+        StatusStyle status = statusStyle(orderStatus);
+
+        LinearLayout card = column();
+        card.setBackground(ripple(SURFACE, LINE, 14));
+        card.setPadding(dp(CARD_INSET), dp(12), dp(CARD_INSET), dp(11));
+
+        TextView title = cardText(order.description, 18, INK, MEDIUM);
+        if (amount == null) {
+            add(card, title, 0, 0);
+        } else {
+            TextView price = text(amount, 17, INK, DISPLAY);
+            price.setGravity(Gravity.END);
+            price.setIncludeFontPadding(false);
+            add(card, cardLine(title, price, Gravity.TOP), 0, 0);
+        }
+
+        TextView metadata = cardText(getString(R.string.order_card_metadata, date, order.merchant),
+                14, MUTED, Typeface.DEFAULT);
+        int shortStatus = orderStatus == Order.Status.DUE_TODAY ? R.string.status_today_short : status.label();
+        TextView badge = statusBadge(status, getString(R.string.order_card_badge, days, getString(shortStatus)));
+        add(card, cardLine(metadata, badge, Gravity.CENTER_VERTICAL), 8, 0);
 
         String spokenDays = getResources().getQuantityString(R.plurals.elapsed_days,
                 (int) Math.min(days, Integer.MAX_VALUE), days);
-        String spokenAmount = order.priceCents == null ? getString(R.string.amount_missing) : amount;
-        row.setContentDescription(getString(R.string.order_row_accessibility,
-                FULL_DATE.format(order.orderedOn), spokenDays, order.merchant, order.description,
-                spokenAmount, getString(status.label())));
-        row.setFocusable(true);
-        row.setOnClickListener(v -> showDetail(order.id));
-        for (int i = 0; i < row.getChildCount(); i++) {
-            row.getChildAt(i).setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        String spokenAmount = amount == null ? getString(R.string.amount_missing) : amount;
+        card.setContentDescription(getString(R.string.order_card_accessibility, order.description, order.merchant,
+                FULL_DATE.format(order.orderedOn), spokenDays, getString(status.label()), spokenAmount));
+        for (int i = 0; i < card.getChildCount(); i++) {
+            card.getChildAt(i).setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
         }
-        return row;
+        card.setFocusable(true);
+        card.setOnClickListener(v -> showDetail(order.id));
+        return card;
     }
 
-    private LinearLayout orderRow(boolean header, String date, String days, String merchant, String title,
-                                  String amount) {
-        LinearLayout row = new LinearLayout(this);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setBaselineAligned(false);
-        row.setMinimumHeight(dp(header ? 34 : 48));
-        row.setPadding(dp(8), dp(3), dp(8), dp(3));
-        String[] values = {date, days, merchant, title, amount};
-        for (int i = 0; i < values.length; i++) {
-            TextView cell = listLine(values[i], header ? 12 : 14, header ? MUTED : INK, MEDIUM);
-            cell.setPadding(dp(i == 2 ? 8 : 4), dp(2), dp(4), dp(2));
-            if (i == 1) cell.setGravity(Gravity.CENTER);
-            if (i == 4) cell.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
-            float weight = i == 2 ? 1f : i == 3 ? 1.65f : 0f;
-            row.addView(cell, new LinearLayout.LayoutParams(0, WRAP, weight));
+    private LinearLayout cardLine(TextView leading, TextView trailing, int gravity) {
+        int screenWidth = Math.min(620, getResources().getConfiguration().screenWidthDp);
+        int available = dp(screenWidth - 2 * (LIST_INSET + CARD_INSET));
+        int trailingWidth = (int) Math.ceil(trailing.getPaint().measureText(trailing.getText().toString()))
+                + trailing.getPaddingLeft() + trailing.getPaddingRight();
+
+        LinearLayout line = new LinearLayout(this);
+        line.setBaselineAligned(false);
+        LinearLayout.LayoutParams end = new LinearLayout.LayoutParams(WRAP, WRAP);
+        if (trailingWidth + dp(12) <= available / 2) {
+            line.setGravity(gravity);
+            line.addView(leading, new LinearLayout.LayoutParams(0, WRAP, 1));
+            end.setMarginStart(dp(12));
+        } else {
+            line.setOrientation(LinearLayout.VERTICAL);
+            add(line, leading, 0, 0);
+            end.gravity = Gravity.END;
+            end.topMargin = dp(6);
         }
-        return row;
+        line.addView(trailing, end);
+        return line;
     }
 
     private void showDetail(long id) {
@@ -315,8 +297,13 @@ public final class MainActivity extends Activity {
 
     private TextView statusBadge(Order.Status status) {
         StatusStyle style = statusStyle(status);
-        TextView badge = text(getString(style.label()), 13, style.color(), MEDIUM);
+        return statusBadge(style, getString(style.label()));
+    }
+
+    private TextView statusBadge(StatusStyle style, String label) {
+        TextView badge = text(label, 13, style.color(), MEDIUM);
         badge.setPadding(dp(10), dp(4), dp(10), dp(4));
+        badge.setIncludeFontPadding(false);
         badge.setBackground(shape(style.fill(), Color.TRANSPARENT, 20));
         return badge;
     }
@@ -447,7 +434,7 @@ public final class MainActivity extends Activity {
         scroll.setVerticalScrollBarEnabled(false);
         root.addView(scroll, new LinearLayout.LayoutParams(MATCH, 0, 1));
         LinearLayout content = column();
-        int sidePadding = dp(page == Page.LIST ? 12 : 20);
+        int sidePadding = dp(page == Page.LIST ? LIST_INSET : 20);
         content.setPadding(sidePadding, dp(3), sidePadding, dp(16));
         scroll.addView(content, new FrameLayout.LayoutParams(MATCH, WRAP));
         return content;
@@ -479,11 +466,12 @@ public final class MainActivity extends Activity {
         return button;
     }
 
-    private TextView listLine(String value, int size, int color, Typeface typeface) {
-        TextView line = text(value, size, color, typeface);
-        line.setSingleLine(true);
-        line.setEllipsize(TextUtils.TruncateAt.END);
-        return line;
+    private TextView cardText(String value, int size, int color, Typeface typeface) {
+        TextView label = text(value, size, color, typeface);
+        label.setIncludeFontPadding(false);
+        label.setMaxLines(2);
+        label.setEllipsize(TextUtils.TruncateAt.END);
+        return label;
     }
 
     private TextView text(String value, int size, int color, Typeface typeface) {

@@ -2,7 +2,7 @@
 
 Application Android en français pour suivre les commandes de toute enseigne. Chaque commande a un descriptif, une date de commande, une date de livraison prévue, un lieu de livraison et, si renseigné, un montant en euros.
 
-La liste affiche une ligne par commande avec la date de commande au format `30 nov`, le nombre de jours écoulés, l’enseigne, le début du titre et le montant. Le compteur s’arrête à la date de réception choisie. Sa couleur indique le statut de la livraison. Les commandes à recevoir sont triées par date de livraison, puis les commandes reçues par date de réception.
+Chaque carte affiche le titre sur deux lignes au besoin, le montant, la date de commande au format `30 nov` et l’enseigne. Une pastille affiche le statut et le nombre de jours écoulés. Le compteur s’arrête à la date de réception choisie. Les commandes à recevoir sont triées par date de livraison, puis les commandes reçues par date de réception.
 
 La fiche affiche le descriptif complet, le lieu et la date de livraison prévue. Elle permet de modifier les informations, d’enregistrer ou d’annuler la réception et de supprimer la commande. Le bouton **À propos** affiche la version et la date de compilation.
 

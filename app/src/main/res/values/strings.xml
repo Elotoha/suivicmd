@@ -20,21 +20,20 @@
     <string name="received_on">Date de réception</string>
     <string name="delivery_place">Lieu de livraison</string>
     <string name="delivery_place_hint">Ex. : domicile, relais, bureau…</string>
-    <string name="column_date">Date</string>
-    <string name="column_days">Jours</string>
-    <string name="column_title">Titre</string>
     <string name="amount">Montant</string>
     <string name="amount_euros">Montant (€)</string>
     <string name="amount_hint">Ex. : 24,90</string>
-    <string name="amount_dash">—</string>
     <string name="amount_missing">Montant non renseigné</string>
-    <string name="order_row_accessibility">%1$s, %2$s, %3$s, %4$s, %5$s, %6$s</string>
+    <string name="order_card_metadata">%1$s · %2$s</string>
+    <string name="order_card_badge">%1$d j · %2$s</string>
+    <string name="order_card_accessibility">%1$s, %2$s, commandée le %3$s, %4$s, %5$s, %6$s</string>
     <plurals name="elapsed_days">
         <item quantity="one">%d jour</item>
         <item quantity="other">%d jours</item>
     </plurals>
     <string name="status_on_time">À temps</string>
     <string name="status_today">Prévue aujourd’hui</string>
+    <string name="status_today_short">Aujourd’hui</string>
     <string name="status_late">En retard</string>
     <string name="status_received">Reçue</string>
     <string name="mark_received">Marquer comme reçue</string>
