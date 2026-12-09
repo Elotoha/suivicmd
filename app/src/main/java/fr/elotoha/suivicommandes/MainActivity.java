@@ -3,6 +3,7 @@ package fr.elotoha.suivicommandes;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.DatePickerDialog;
+import android.content.SharedPreferences;
 import android.content.res.ColorStateList;
 import android.database.sqlite.SQLiteException;
 import android.graphics.Color;
@@ -15,7 +16,11 @@ import android.os.Handler;
 import android.os.Looper;
 import android.text.InputFilter;
 import android.text.InputType;
+import android.text.SpannableString;
+import android.text.Spanned;
 import android.text.TextUtils;
+import android.text.style.ForegroundColorSpan;
+import android.text.style.RelativeSizeSpan;
 import android.view.Gravity;
 import android.view.View;
 import android.view.WindowInsets;
@@ -35,9 +40,12 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
+import java.util.Arrays;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.function.Consumer;
+import java.util.function.IntConsumer;
 
 public final class MainActivity extends Activity {
     private static final int PAPER = 0xfff4f5ee;
@@ -48,6 +56,8 @@ public final class MainActivity extends Activity {
     private static final int TEAL = 0xff175143;
     private static final int GREEN_INK = 0xff285640;
     private static final int GREEN_WASH = 0xffe0edda;
+    private static final int RECEIVED_SURFACE = 0xffeaf3e7;
+    private static final int RECEIVED_BORDER = 0xffb5cbb0;
     private static final int RED = 0xff8e302a;
     private static final int RED_WASH = 0xfffae6e2;
     private static final int AMBER = 0xff6a4a12;
@@ -65,7 +75,48 @@ public final class MainActivity extends Activity {
 
     private enum Page { LIST, DETAIL, EDITOR }
 
+    private enum OrderFilter {
+        ALL(R.string.filter_all), PENDING(R.string.filter_pending),
+        LATE(R.string.filter_late), RECEIVED(R.string.filter_received);
+
+        final int label;
+
+        OrderFilter(int label) {
+            this.label = label;
+        }
+
+        boolean matches(Order order, LocalDate today) {
+            return switch (this) {
+                case ALL -> true;
+                case PENDING -> order.receivedOn == null;
+                case LATE -> order.statusOn(today) == Order.Status.LATE;
+                case RECEIVED -> order.receivedOn != null;
+            };
+        }
+    }
+
+    private enum OrderSort {
+        PRIORITY(R.string.sort_priority, null),
+        NEWEST(R.string.sort_newest, Comparator.comparing((Order order) -> order.orderedOn).reversed()),
+        OLDEST(R.string.sort_oldest, Comparator.comparing(order -> order.orderedOn)),
+        PRICE_LOW(R.string.sort_price_low, Comparator.comparing(order -> order.priceCents,
+                Comparator.nullsLast(Comparator.naturalOrder()))),
+        PRICE_HIGH(R.string.sort_price_high, Comparator.comparing(order -> order.priceCents,
+                Comparator.nullsLast(Comparator.reverseOrder())));
+
+        final int label;
+        final Comparator<Order> comparator;
+
+        OrderSort(int label, Comparator<Order> comparator) {
+            this.label = label;
+            this.comparator = comparator;
+        }
+    }
+
     private OrderStore store;
+    private SharedPreferences listPreferences;
+    private OrderFilter listFilter;
+    private OrderSort listSort;
     private Page page = Page.LIST;
     private long orderId;
     private LocalDate displayedDay;
@@ -84,6 +135,9 @@ public final class MainActivity extends Activity {
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         store = new OrderStore(this);
+        listPreferences = getSharedPreferences("order_list", MODE_PRIVATE);
+        listFilter = listPreference("filter", OrderFilter.ALL);
+        listSort = listPreference("sort", OrderSort.PRIORITY);
         if (state == null) {
             showList();
             return;
@@ -138,15 +192,22 @@ public final class MainActivity extends Activity {
         editor = null;
         displayedDay = LocalDate.now();
         LinearLayout root = screen(R.string.orders);
+        LinearLayout controls = listControls();
+        add(root, controls, 0, 8);
         LinearLayout content = scrollContent(root, true);
         try {
             List<Order> orders = store.findAll();
-            if (orders.isEmpty()) {
+            if (orders.isEmpty() && listFilter == OrderFilter.ALL) {
+                controls.setVisibility(View.GONE);
                 showEmpty(content);
             } else {
-                for (Order order : orders) add(content, orderCard(order), 0, 8);
+                orders.removeIf(order -> !listFilter.matches(order, displayedDay));
+                if (listSort.comparator != null) orders.sort(listSort.comparator);
+                if (orders.isEmpty()) showFilteredEmpty(content);
+                else for (Order order : orders) add(content, orderCard(order), 0, 8);
             }
         } catch (SQLiteException error) {
+            controls.setVisibility(View.GONE);
             add(content, text(getString(R.string.load_error), 16, INK, MEDIUM), 20, 0);
             add(content, button(R.string.try_again, SURFACE, TEAL, v -> showList()), 12, 0);
         }
@@ -155,6 +216,90 @@ public final class MainActivity extends Activity {
         footer.setPadding(dp(20), dp(6), dp(20), dp(14));
         add(footer, button(R.string.add_order, TEAL, Color.WHITE, v -> showEditor(0, null)), 0, 0);
         add(root, footer, 0, 0);
+    }
+
+    private <T extends Enum<T>> T listPreference(String key, T fallback) {
+        try {
+            return Enum.valueOf(fallback.getDeclaringClass(), listPreferences.getString(key, fallback.name()));
+        } catch (IllegalArgumentException | ClassCastException ignored) {
+            return fallback;
+        }
+    }
+
+    private LinearLayout listControls() {
+        LinearLayout controls = new LinearLayout(this);
+        controls.setBaselineAligned(false);
+        controls.setPadding(dp(LIST_INSET), 0, dp(LIST_INSET), 0);
+
+        Button filter = listControl(R.string.list_filter, listFilter.label, R.drawable.ic_filter,
+                listFilter != OrderFilter.ALL, v -> chooseFilter());
+        Button sort = listControl(R.string.list_sort,
+                listSort == OrderSort.PRIORITY ? R.string.sort_priority_short : listSort.label,
+                R.drawable.ic_sort, listSort != OrderSort.PRIORITY, v -> chooseSort());
+        LinearLayout.LayoutParams filterParams = new LinearLayout.LayoutParams(0, MATCH, 1);
+        filterParams.setMarginEnd(dp(8));
+        controls.addView(filter, filterParams);
+        controls.addView(sort, new LinearLayout.LayoutParams(0, MATCH, 1));
+        return controls;
+    }
+
+    private Button listControl(int title, int summary, int icon, boolean active, View.OnClickListener action) {
+        Button control = button(title, active ? GREEN_WASH : SURFACE, TEAL, action);
+        String heading = getString(title);
+        SpannableString label = new SpannableString(heading + "\n" + getString(summary));
+        int start = heading.length() + 1;
+        label.setSpan(new RelativeSizeSpan(.82f), start, label.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        label.setSpan(new ForegroundColorSpan(MUTED), start, label.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        control.setText(label);
+        control.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        control.setMinHeight(dp(48));
+        control.setPadding(dp(12), dp(5), dp(12), dp(5));
+        control.setCompoundDrawablePadding(dp(9));
+        var drawable = getDrawable(icon).mutate();
+        drawable.setTint(TEAL);
+        control.setCompoundDrawablesRelativeWithIntrinsicBounds(drawable, null, null, null);
+        return control;
+    }
+
+    private void chooseFilter() {
+        OrderFilter[] values = OrderFilter.values();
+        String[] labels = Arrays.stream(values).map(value -> getString(value.label)).toArray(String[]::new);
+        chooseListOption(R.string.filter_title, labels, listFilter.ordinal(), which -> selectFilter(values[which]));
+    }
+
+    private void selectFilter(OrderFilter filter) {
+        listFilter = filter;
+        listPreferences.edit().putString("filter", filter.name()).apply();
+        showList();
+    }
+
+    private void chooseSort() {
+        OrderSort[] values = OrderSort.values();
+        String[] labels = Arrays.stream(values).map(value -> getString(value.label)).toArray(String[]::new);
+        chooseListOption(R.string.sort_title, labels, listSort.ordinal(), which -> {
+            listSort = values[which];
+            listPreferences.edit().putString("sort", listSort.name()).apply();
+            showList();
+        });
+    }
+
+    private void chooseListOption(int title, String[] items, int selected, IntConsumer onSelect) {
+        new AlertDialog.Builder(this).setTitle(title)
+                .setSingleChoiceItems(items, selected, (dialog, which) -> {
+                    dialog.dismiss();
+                    onSelect.accept(which);
+                })
+                .setNegativeButton(R.string.cancel, null)
+                .show();
+    }
+
+    private void showFilteredEmpty(LinearLayout content) {
+        content.setGravity(Gravity.CENTER);
+        TextView message = text(getString(R.string.filter_empty), 19, INK, MEDIUM);
+        message.setGravity(Gravity.CENTER);
+        add(content, message, 0, 12);
+        content.addView(button(R.string.filter_clear, SURFACE, TEAL, v -> selectFilter(OrderFilter.ALL)),
+                new LinearLayout.LayoutParams(WRAP, WRAP));
     }
 
     private void showEmpty(LinearLayout content) {
@@ -179,9 +324,10 @@ public final class MainActivity extends Activity {
         String amount = order.priceCents == null ? null : Price.display(order.priceCents);
         Order.Status orderStatus = order.statusOn(displayedDay);
         StatusStyle status = statusStyle(orderStatus);
+        boolean received = orderStatus == Order.Status.RECEIVED;
 
         LinearLayout card = column();
-        card.setBackground(ripple(SURFACE, LINE, 14));
+        card.setBackground(ripple(received ? RECEIVED_SURFACE : SURFACE, received ? RECEIVED_BORDER : LINE, 14));
         card.setPadding(dp(CARD_INSET), dp(12), dp(CARD_INSET), dp(11));
 
         TextView title = cardText(order.description, 18, INK, MEDIUM);
@@ -197,7 +343,8 @@ public final class MainActivity extends Activity {
         TextView metadata = cardText(getString(R.string.order_card_metadata, date, order.merchant),
                 14, MUTED, Typeface.DEFAULT);
         int shortStatus = orderStatus == Order.Status.DUE_TODAY ? R.string.status_today_short : status.label();
-        TextView badge = statusBadge(status, getString(R.string.order_card_badge, days, getString(shortStatus)));
+        View badge = received ? receiptStamp(days)
+                : statusBadge(status, getString(R.string.order_card_badge, days, getString(shortStatus)));
         add(card, cardLine(metadata, badge, Gravity.CENTER_VERTICAL), 8, 0);
 
         String spokenDays = getResources().getQuantityString(R.plurals.elapsed_days,
@@ -213,11 +360,38 @@ public final class MainActivity extends Activity {
         return card;
     }
 
-    private LinearLayout cardLine(TextView leading, TextView trailing, int gravity) {
+    private View receiptStamp(long days) {
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setBaselineAligned(false);
+        TextView elapsed = text(getString(R.string.order_days_short, days), 13, GREEN_INK, MEDIUM);
+        row.addView(elapsed, new LinearLayout.LayoutParams(WRAP, WRAP));
+
+        TextView stamp = text(getString(R.string.received_stamp), 24, GREEN_INK, DISPLAY);
+        stamp.setIncludeFontPadding(false);
+        stamp.setLetterSpacing(.08f);
+        stamp.setPadding(dp(8), dp(2), dp(8), dp(2));
+        GradientDrawable border = shape(Color.TRANSPARENT, Color.TRANSPARENT, 4);
+        border.setStroke(dp(2), GREEN_INK);
+        stamp.setBackground(border);
+        stamp.setRotation(-9);
+
+        FrameLayout frame = new FrameLayout(this);
+        frame.setPadding(dp(4), dp(6), dp(4), dp(6));
+        frame.setClipToPadding(false);
+        frame.addView(stamp, new FrameLayout.LayoutParams(WRAP, WRAP));
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(WRAP, WRAP);
+        params.setMarginStart(dp(6));
+        row.addView(frame, params);
+        return row;
+    }
+
+    private LinearLayout cardLine(TextView leading, View trailing, int gravity) {
         int screenWidth = Math.min(620, getResources().getConfiguration().screenWidthDp);
         int available = dp(screenWidth - 2 * (LIST_INSET + CARD_INSET));
-        int trailingWidth = (int) Math.ceil(trailing.getPaint().measureText(trailing.getText().toString()))
-                + trailing.getPaddingLeft() + trailing.getPaddingRight();
+        int unspecified = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED);
+        trailing.measure(unspecified, unspecified);
+        int trailingWidth = trailing.getMeasuredWidth();
 
         LinearLayout line = new LinearLayout(this);
         line.setBaselineAligned(false);
